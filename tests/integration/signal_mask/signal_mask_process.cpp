@@ -116,7 +116,7 @@ TEST(SignalMask, LaunchManagerThreadsBlockTheSignals)
                     << "Signal " << fault_signal << " is blocked in the main thread";
             }
         }
-        for (const int not_handled : {SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM})
+        for (const int not_handled : {SIGHUP, SIGQUIT, SIGUSR2, SIGPIPE, SIGALRM})
         {
             EXPECT_NE(blocked & bitOf(not_handled), 0U)
                 << "Signal " << not_handled << " is not blocked in thread " << thread;
@@ -126,8 +126,10 @@ TEST(SignalMask, LaunchManagerThreadsBlockTheSignals)
             // While waiting in sigwait(), the kernel unblocks the awaited signals for this thread.
             continue;
         }
-        EXPECT_NE(blocked & bitOf(SIGTERM), 0U) << "SIGTERM is not blocked in thread " << thread;
-        EXPECT_NE(blocked & bitOf(SIGINT), 0U) << "SIGINT is not blocked in thread " << thread;
+        for (const int handled : {SIGTERM, SIGINT, SIGUSR1})
+        {
+            EXPECT_NE(blocked & bitOf(handled), 0U) << "Signal " << handled << " is not blocked in thread " << thread;
+        }
     }
 
     EXPECT_GT(threads, 1U) << "Expected the Launch Manager to run several threads";

@@ -72,6 +72,12 @@ MATCHER(IsShutdownRequested, "")
     return std::holds_alternative<ShutdownRequested>(arg);
 }
 
+/// @brief Matches a FastShutdownRequested event.
+MATCHER(IsFastShutdownRequested, "")
+{
+    return std::holds_alternative<FastShutdownRequested>(arg);
+}
+
 TEST_F(SignalHandlerTest, BlockSignalsBlocksAllButFaultSignals)
 {
     RecordProperty(
@@ -159,6 +165,77 @@ TEST_P(SignalHandlerShutdownSignalTest, GivenShutdownSignal_ExpectShutdownReques
 }
 
 INSTANTIATE_TEST_SUITE_P(ShutdownSignals, SignalHandlerShutdownSignalTest, Values(SIGTERM, SIGINT));
+
+TEST_F(SignalHandlerTest, GivenSigusr1_ExpectFastShutdownRequestedOnce)
+{
+    RecordProperty("Description", "SIGUSR1 requests the fast shutdown once, then the signal handler thread ends.");
+
+    // Given
+    auto signal = createSignalMock();
+    EXPECT_CALL(*signal, SigWait(_, _)).WillOnce(DoAll(SetArgReferee<1>(SIGUSR1), Return(SigResult{0})));
+
+    std::promise<void> fast_shutdown_requested;
+    auto fast_shutdown_requested_future = fast_shutdown_requested.get_future();
+
+    // Expected
+    EXPECT_CALL(event_queue_, push(IsFastShutdownRequested())).WillOnce([&fast_shutdown_requested](ComponentEvent&&) {
+        fast_shutdown_requested.set_value();
+        return true;
+    });
+
+    {
+        // When
+        SignalHandler signal_handler{event_queue_, std::move(signal)};
+
+        // Then
+        ASSERT_EQ(fast_shutdown_requested_future.wait_for(kTimeout), std::future_status::ready);
+    }
+}
+
+TEST_F(SignalHandlerTest, GivenSignalHandler_ExpectOnlyTheHandledSignalsWaitedFor)
+{
+    RecordProperty(
+        "Description", "The signal handler thread waits for SIGTERM, SIGINT and SIGUSR1, and for no other signal.");
+
+    // Given
+    auto signal = createSignalMock();
+    ON_CALL(*signal, SigEmptySet(_)).WillByDefault([](sigset_t& set) {
+        return SigResult{sigemptyset(&set)};
+    });
+    ON_CALL(*signal, SigAddSet(_, _)).WillByDefault([](sigset_t& set, const std::int32_t signal_number) {
+        return SigResult{sigaddset(&set, signal_number)};
+    });
+    sigset_t waited_signals{};
+    EXPECT_CALL(*signal, SigWait(_, _)).WillOnce([&waited_signals](const sigset_t& set, std::int32_t& received_signal) {
+        waited_signals = set;
+        received_signal = SIGTERM;
+        return SigResult{0};
+    });
+
+    std::promise<void> shutdown_requested;
+    auto shutdown_requested_future = shutdown_requested.get_future();
+    EXPECT_CALL(event_queue_, push(IsShutdownRequested())).WillOnce([&shutdown_requested](ComponentEvent&&) {
+        shutdown_requested.set_value();
+        return true;
+    });
+
+    {
+        // When
+        SignalHandler signal_handler{event_queue_, std::move(signal)};
+        ASSERT_EQ(shutdown_requested_future.wait_for(kTimeout), std::future_status::ready);
+    }
+
+    // Then
+    for (const int handled_signal : {SIGTERM, SIGINT, SIGUSR1})
+    {
+        EXPECT_EQ(sigismember(&waited_signals, handled_signal), 1)
+            << "Signal " << handled_signal << " is not waited for";
+    }
+    for (const int other_signal : {SIGUSR2, SIGHUP, SIGQUIT, SIGPIPE, SIGALRM, SIGCHLD})
+    {
+        EXPECT_EQ(sigismember(&waited_signals, other_signal), 0) << "Signal " << other_signal << " is waited for";
+    }
+}
 
 TEST_F(SignalHandlerTest, GivenNoSignal_ExpectNoShutdownRequested_WhenDestroyed)
 {

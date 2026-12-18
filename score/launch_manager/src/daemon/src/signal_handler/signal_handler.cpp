@@ -32,8 +32,8 @@ namespace score::mw::lifecycle::internal
 namespace
 {
 
-/// @brief The signals that request the shutdown of the Launch Manager.
-constexpr std::array<std::int32_t, 2U> kShutdownSignals{{SIGTERM, SIGINT}};
+/// @brief The signals that request the shutdown of the Launch Manager. SIGUSR1 requests the fast shutdown.
+constexpr std::array<std::int32_t, 3U> kShutdownSignals{{SIGTERM, SIGINT, SIGUSR1}};
 
 /// @brief The signals raised by a fault of the thread itself. They are not blocked, so that they keep their action.
 constexpr std::array<std::int32_t, 5U> kFaultSignals{{SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP}};
@@ -127,6 +127,12 @@ void SignalHandler::run(const score::cpp::stop_token& stop_token)
         watchdog::onCriticalError(watchdog::CriticalErrorType::kOsError, "Waiting for a signal failed");
     }
 
+    if (received_signal == SIGUSR1)
+    {
+        LM_LOG_INFO() << "Received signal" << received_signal << ", requesting fast shutdown";
+        static_cast<void>(event_publisher_.push(FastShutdownRequested{}));
+        return;
+    }
     LM_LOG_INFO() << "Received signal" << received_signal << ", requesting shutdown";
     static_cast<void>(event_publisher_.push(ShutdownRequested{}));
 }

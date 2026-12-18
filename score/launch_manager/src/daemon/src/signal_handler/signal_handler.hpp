@@ -26,10 +26,11 @@ namespace score::mw::lifecycle::internal
 {
 
 /// @brief Receives the signals handled by the Launch Manager on a dedicated thread and turns them into a
-/// ShutdownRequested event.
-/// @details The handled signals are SIGTERM and SIGINT. The signals must be blocked with blockSignals() before any
-/// other thread is started, so that every thread inherits the mask and only this thread receives the handled signals.
-/// The other blocked signals are never received and have no effect.
+/// ShutdownRequested or FastShutdownRequested event.
+/// @details The handled signals are SIGTERM and SIGINT, which request the shutdown, and SIGUSR1, which requests the
+/// fast shutdown. The signals must be blocked with blockSignals() before any other thread is started, so that every
+/// thread inherits the mask and only this thread receives the handled signals. The other blocked signals are never
+/// received and have no effect.
 class SignalHandler final
 {
   public:
@@ -40,7 +41,7 @@ class SignalHandler final
     [[nodiscard]] static bool blockSignals(const score::os::Signal& signal);
 
     /// @brief Starts the signal handler thread.
-    /// @param event_publisher Receives ShutdownRequested once when a handled signal is received. The thread ends
+    /// @param event_publisher Receives one event when a handled signal is received. The thread ends
     /// afterwards, a shutdown once requested is always completed. Must outlive the signal handler.
     /// @param signal OS abstraction used to wait for the signals and to stop the thread.
     explicit SignalHandler(
@@ -56,11 +57,11 @@ class SignalHandler final
     SignalHandler& operator=(SignalHandler&&) = delete;
 
   private:
-    /// @brief Waits for a handled signal and publishes ShutdownRequested, unless a stop was requested.
+    /// @brief Waits for a handled signal and publishes the matching event, unless a stop was requested.
     /// @details Reports a critical error if the signals cannot be waited for, as the shutdown could not be requested.
     void run(const score::cpp::stop_token& stop_token);
 
-    /// @brief Receives ShutdownRequested when a handled signal is received.
+    /// @brief Receives the event when a handled signal is received.
     IComponentEventPublisher& event_publisher_;
 
     /// @brief OS abstraction used to wait for the signals and to stop the thread.

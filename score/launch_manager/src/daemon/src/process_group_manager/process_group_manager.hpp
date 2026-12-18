@@ -219,8 +219,8 @@ class ProcessGroupManager final : public IRunTargetControl
     /// @brief OS abstraction handed to the signal handler in initialize().
     std::unique_ptr<score::os::Signal> signal_;
 
-    /// @brief Turns SIGTERM and SIGINT into ShutdownRequested events. Declared after event_queue_, so that it is
-    /// destroyed before it.
+    /// @brief Turns SIGTERM and SIGINT into ShutdownRequested and SIGUSR1 into FastShutdownRequested. Declared after
+    /// event_queue_, so that it is destroyed before it.
     std::unique_ptr<SignalHandler> signal_handler_{};
 
     /// @brief Run Target requests waiting for the ongoing transition to finish.
